@@ -1,0 +1,1285 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مزرعة الملكة</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='x' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='%23FFD700'/><stop offset='100%' stop-color='%23FFA500'/></linearGradient></defs><circle cx='50' cy='50' r='45' fill='%23FFF' stroke='%23C0C0C0' stroke-width='3'/><path d='M30 35 Q40 25 50 35 Q60 25 70 35' stroke='%23000' stroke-width='3' fill='none'/><path d='M35 45 Q40 42 45 45' stroke='%23000' stroke-width='2' fill='none'/><path d='M55 45 Q60 42 65 45' stroke='%23000' stroke-width='2' fill='none'/><circle cx='40' cy='40' r='8' fill='%23000'/><circle cx='60' cy='40' r='8' fill='%23000'/><path d='M35 22 L35 18 L32 15 L35 12 L38 15 L35 18 Z' fill='%23FFD700'/><path d='M65 22 L65 18 L68 15 L65 12 L62 15 L65 18 Z' fill='%23FFD700'/><path d='M50 10 L55 20 L65 20 L57 28 L60 38 L50 32 L40 38 L43 28 L35 20 L45 20 Z' fill='url(%23x)' stroke='%23C0C0C0' stroke-width='2'/></svg>">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: linear-gradient(135deg, #2e7d32, #1b5e20);
+            color: #333;
+            direction: rtl;
+            min-height: 100vh;
+            padding: 10px;
+        }
+        .container { max-width: 1000px; margin: 0 auto; padding: 15px; }
+        .header { text-align: center; margin-bottom: 20px; }
+        .header h1 { 
+            font-size: 2.5em; color: #fff; text-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+            flex-wrap: wrap;
+        }
+        .header h1 i { color: #ffd700; font-size: 1.1em; }
+        .menu {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 8px; margin-bottom: 15px;
+        }
+        .menu button {
+            background: #fff; color: #2e7d32; border: none; border-radius: 10px;
+            padding: 10px; font-size: 0.95em; cursor: pointer; transition: all 0.2s;
+            display: flex; align-items: center; justify-content: flex-start; gap: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-family: 'Cairo', sans-serif;
+            font-weight: 700; height: 48px; min-height: 48px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .menu button.active { background: #4CAF50; color: #fff; border: 2px solid #fff; }
+        .menu button:hover { transform: translateY(-2px); background: #e8f5e9; }
+        .menu button.active:hover { background: #45a049; }
+        .menu button i { font-size: 1.1em; color: #4CAF50; }
+        .menu button.active i { color: #fff; }
+        .menu button#menu-notifications { position: relative; }
+        .menu button#menu-notifications .count {
+            position: absolute; top: 50%; left: 8px; transform: translateY(-50%);
+            background: linear-gradient(45deg, #ff6f61, #d81b60); color: #fff;
+            border-radius: 50%; width: 24px; height: 24px; 
+            display: flex; align-items: center; justify-content: center; 
+            font-size: 0.85em; font-weight: 700; 
+            box-shadow: 0 0 8px rgba(216, 27, 96, 0.9);
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1) translateY(-50%); box-shadow: 0 0 8px rgba(216, 27, 96, 0.9); }
+            50% { transform: scale(1.1) translateY(-50%); box-shadow: 0 0 12px rgba(216, 27, 96, 1); }
+            100% { transform: scale(1) translateY(-50%); box-shadow: 0 0 8px rgba(216, 27, 96, 0.9); }
+        }
+        .section {
+            display: none; background: #fff; border-radius: 12px; padding: 15px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2); margin-bottom: 12px;
+            max-height: calc(100vh - 180px); overflow-y: auto;
+        }
+        .section.active { display: block; }
+        .section h2 { color: #2e7d32; font-size: 1.6em; margin-bottom: 12px; text-align: center; display: flex; align-items: center; justify-content: center; gap: 6px; }
+        .section h2 i { color: #4CAF50; }
+        .input-group { margin-bottom: 12px; position: relative; }
+        .input-group label {
+            display: block; font-size: 0.95em; color: #2e7d32; margin-bottom: 5px;
+            font-weight: 600; text-align: right;
+        }
+        .input-group input, .input-group select {
+            width: 100%; padding: 10px 35px 10px 35px; border: none; border-radius: 18px;
+            font-size: 0.95em; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            transition: all 0.3s; font-family: 'Cairo', sans-serif; appearance: none;
+        }
+        .input-group select {
+            background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%234CAF50"><path d="M7 10l5 5 5-5z"/></svg>');
+            background-repeat: no-repeat; background-position: left 10px center; background-size: 18px;
+            border: 1px solid #ddd; background-color: #f8f9fa;
+        }
+        .input-group select:focus {
+            border-color: #4CAF50; box-shadow: 0 0 8px rgba(76,175,80,0.4); background: #f1f8e9;
+        }
+        .input-group input:focus {
+            box-shadow: 0 0 8px rgba(76,175,80,0.4); outline: none; background: #f1f8e9;
+        }
+        .input-group i {
+            position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #4CAF50;
+            font-size: 1em; z-index: 10;
+        }
+        .date-or-days {
+            display: flex; gap: 8px; align-items: center;
+            background: #f8f9fa; padding: 6px; border-radius: 8px; box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .date-or-days input {
+            flex: 1; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.9em;
+            background: #fff; transition: all 0.2s;
+        }
+        .date-or-days input:focus {
+            border-color: #4CAF50; box-shadow: 0 0 5px rgba(76,175,80,0.3);
+        }
+        .date-or-days .or {
+            color: #666; font-size: 0.8em; font-weight: 600;
+        }
+        .save-btn, .back-btn, .backup-btn, .restore-btn, .export-btn, .apply-date-btn, .apply-filter-btn, .delete-all-expired-btn {
+            background: #4CAF50; color: #fff; border: none; padding: 10px;
+            border-radius: 10px; font-size: 0.95em; cursor: pointer; width: 100%; margin: 5px 0;
+            transition: all 0.2s; font-family: 'Cairo', sans-serif; font-weight: 700; height: 45px;
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+        }
+        .save-btn:hover, .backup-btn:hover, .restore-btn:hover, .export-btn:hover, .apply-date-btn:hover, .apply-filter-btn:hover { background: #45a049; transform: translateY(-2px); }
+        .delete-all-expired-btn { background: #f44336; }
+        .delete-all-expired-btn:hover { background: #d32f2f; transform: translateY(-2px); }
+        .back-btn { background: #757575; }
+        .back-btn:hover { background: #616161; }
+        .pairs-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 10px; max-height: 450px; overflow-y: auto; padding: 10px;
+            background: #f9f9f9; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+        }
+        .pair-card {
+            background: #fff; border-radius: 8px; padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.16);
+            transition: transform 0.2s; border-right: 4px solid #4CAF50; position: relative;
+        }
+        .pair-card:hover { transform: translateY(-3px); }
+        .pair-card h3 { color: #2e7d32; font-size: 1.3em; margin-bottom: 10px; }
+        .pair-card p { font-size: 0.85em; margin: 5px 0; color: #555; }
+        .pair-card .actions { display: flex; gap: 8px; margin-top: 10px; justify-content: space-between; }
+        .nest-card {
+            background: #f1f8e9; border-radius: 6px; padding: 10px; margin: 10px 0;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.12); border-right: 3px solid #2196F3;
+        }
+        .nest-card h4 { color: #2196F3; font-size: 1.1em; margin-bottom: 8px; }
+        .egg-status {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px;
+        }
+        .egg-status p, .egg-status label { font-size: 0.85em; color: #333; }
+        .egg-status input[type="checkbox"] { transform: scale(1.1); margin-left: 5px; }
+        .egg-status input[type="number"] { width: 70px; padding: 5px; border-radius: 5px; border: none; background: #f1f8e9; }
+        .egg-status .actions { display: flex; gap: 8px; justify-content: flex-end; grid-column: 1 / -1; }
+        .edit-btn, .delete-btn, .delete-egg-btn, .sell-btn, .delete-treatment-btn, .delete-custom-btn {
+            background: #2196F3; color: #fff; border: none; padding: 6px 12px;
+            border-radius: 5px; cursor: pointer; font-size: 0.85em; font-family: 'Cairo', sans-serif;
+            display: flex; align-items: center; gap: 5px;
+        }
+        .delete-btn, .delete-egg-btn, .delete-treatment-btn, .delete-custom-btn { background: #f44336; }
+        .sell-btn { background: #4CAF50; }
+        .edit-btn:hover, .delete-btn:hover, .delete-egg-btn:hover, .sell-btn:hover, .delete-treatment-btn:hover, .delete-custom-btn:hover { opacity: 0.9; }
+        .notification-section { margin-bottom: 15px; background: #f9f9f9; border-radius: 8px; padding: 12px; }
+        .notification-section h3 { color: #2e7d32; font-size: 1.4em; margin-bottom: 10px; display: flex; align-items: center; gap: 5px; }
+        .notification-section h3 i { color: #ff9800; font-size: 1em; }
+        .notification-card {
+            background: #fff; border-radius: 8px; padding: 12px; margin-bottom: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.12); border-right: 4px solid;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .notification-card.egg { border-right-color: #4CAF50; }
+        .notification-card.treatment { border-right-color: #2196F3; }
+        .notification-card.custom { border-right-color: #ff9800; }
+        .notification-card.expired { border-right-color: #757575; }
+        .notification-card.today { border: 2px solid #d81b60; background: #fffde7; }
+        .notification-card h4 { color: #2e7d32; font-size: 1.1em; margin-bottom: 8px; }
+        .notification-card.today h4 { color: #d81b60; font-weight: 700; }
+        .notification-card p { font-size: 0.85em; color: #555; }
+        .notification-card .actions { display: flex; gap: 8px; }
+        .filter-group { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+        .filter-group select, .filter-group input { flex: 1; min-width: 140px; }
+        .report-card, .stats-card { background: #fff; border-radius: 8px; padding: 12px; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+        .report-card h3, .stats-card h3 { color: #2e7d32; font-size: 1.2em; margin-bottom: 10px; }
+        .summary-item, .stats-item { margin: 6px 0; font-size: 0.95em; }
+        .summary-item.revenue, .stats-item.revenue { color: #4CAF50; }
+        .summary-item.expense, .stats-item.expense { color: #f44336; }
+        .summary-item.profit, .stats-item.profit { color: #0288d1; font-weight: 700; }
+        .stats-item.dead { color: #757575; }
+        .stats-item.kept { color: #ff9800; }
+        .loading { font-style: italic; color: #757575; text-align: center; padding: 12px; }
+        .search-container { position: relative; width: 100%; max-width: 280px; }
+        .chart-container {
+            position: relative; height: 280px; margin: 15px 0; padding: 12px;
+            background: #f8f9fa; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+        }
+        @media (max-width: 600px) {
+            .header h1 { font-size: 1.8em; }
+            .menu { grid-template-columns: 1fr; gap: 6px; }
+            .menu button { font-size: 0.9em; padding: 8px; height: 45px; }
+            .section h2 { font-size: 1.4em; }
+            .pairs-grid { grid-template-columns: 1fr; max-height: 380px; }
+            .notification-card { padding: 10px; flex-direction: column; align-items: flex-end; }
+            .egg-status { grid-template-columns: 1fr; }
+            .filter-group select, .filter-group input { min-width: 100%; }
+            .nest-card { padding: 8px; }
+            .chart-container { height: 220px; }
+            .input-group input, .input-group select { font-size: 0.9em; padding: 8px 30px 8px 30px; }
+            .save-btn, .back-btn, .backup-btn, .restore-btn, .export-btn, .apply-date-btn, .apply-filter-btn, .delete-all-expired-btn { font-size: 0.9em; height: 40px; padding: 8px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>
+                <i class="fas fa-crown"></i>
+                <i class="fas fa-dove"></i>
+                مزرعة الملكة
+                <i class="fas fa-dove"></i>
+                <i class="fas fa-crown"></i>
+            </h1>
+        </div>
+        <div class="menu">
+            <button id="menu-addPair" onclick="showSection('addPair')"><i class="fas fa-plus-circle"></i> إضافة زوج</button>
+            <button id="menu-viewPairs" onclick="showSection('viewPairs')"><i class="fas fa-dove"></i> الأزواج</button>
+            <button id="menu-addEggs" onclick="showSection('addEggs')"><i class="fas fa-egg"></i> إضافة بيض</button>
+            <button id="menu-addTreatment" onclick="showSection('addTreatment')"><i class="fas fa-syringe"></i> إضافة علاج</button>
+            <button id="menu-addExpenses" onclick="showSection('addExpenses')"><i class="fas fa-money-bill-wave"></i> إضافة مصاريف</button>
+            <button id="menu-notifications" onclick="showSection('notifications')"><i class="fas fa-bell"></i> التنبيهات <span class="count" id="notificationCount">0</span></button>
+            <button id="menu-addCustomNotification" onclick="showSection('addCustomNotification')"><i class="fas fa-star"></i> تنبيه مخصص</button>
+            <button id="menu-salesReport" onclick="showSection('salesReport')"><i class="fas fa-chart-line"></i> تقرير المبيعات</button>
+            <button id="menu-pairStats" onclick="showSection('pairStats')"><i class="fas fa-chart-pie"></i> إحصائيات الأزواج</button>
+            <button id="menu-backupRestore" onclick="showSection('backupRestore')"><i class="fas fa-cloud-download-alt"></i> نسخ احتياطي</button>
+        </div>
+
+        <!-- إضافة زوج -->
+        <div id="addPair" class="section">
+            <h2><i class="fas fa-plus-circle"></i> إضافة زوج جديد</h2>
+            <div class="input-group">
+                <label for="pairName"><i class="fas fa-user"></i> اسم الزوج:</label>
+                <input type="text" id="pairName" placeholder="أدخل اسم الزوج">
+            </div>
+            <button class="save-btn" onclick="savePair()"><i class="fas fa-save"></i> حفظ</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- عرض الأزواج -->
+        <div id="viewPairs" class="section">
+            <h2><i class="fas fa-dove"></i> بيانات الأزواج</h2>
+            <div class="filter-group">
+                <div class="input-group">
+                    <label for="pairFilter"><i class="fas fa-filter"></i> اختر الزوج:</label>
+                    <select id="pairFilter" onchange="updatePairsList()">
+                        <option value="">الكل</option>
+                    </select>
+                </div>
+                <div class="input-group search-container">
+                    <label for="pairSearch"><i class="fas fa-search"></i> ابحث عن زوج:</label>
+                    <input type="text" id="pairSearch" list="pairSuggestions" placeholder="ابحث..." oninput="updateSearchSuggestions()">
+                    <datalist id="pairSuggestions"></datalist>
+                </div>
+                <button class="apply-filter-btn" onclick="updatePairsList()"><i class="fas fa-check"></i> تطبيق الفلتر</button>
+            </div>
+            <div class="pairs-grid" id="pairsList"><span class="loading">جاري التحميل...</span></div>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- إضافة بيض -->
+        <div id="addEggs" class="section">
+            <h2><i class="fas fa-egg"></i> إضافة بيض</h2>
+            <div class="input-group">
+                <label for="eggPair"><i class="fas fa-dove"></i> الزوج:</label>
+                <select id="eggPair"></select>
+            </div>
+            <div class="input-group">
+                <label for="eggDate"><i class="fas fa-calendar-alt"></i> تاريخ وضع البيض:</label>
+                <input type="date" id="eggDate">
+            </div>
+            <div class="input-group">
+                <label for="hatchDays"><i class="fas fa-stopwatch"></i> أيام الفقس:</label>
+                <input type="number" id="hatchDays" min="1" placeholder="أدخل عدد الأيام">
+            </div>
+            <button class="save-btn" onclick="saveSingleEgg()"><i class="fas fa-save"></i> حفظ</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- إضافة علاج -->
+        <div id="addTreatment" class="section">
+            <h2><i class="fas fa-syringe"></i> إضافة علاج</h2>
+            <div class="input-group">
+                <label for="treatPair"><i class="fas fa-dove"></i> الزوج:</label>
+                <select id="treatPair"></select>
+            </div>
+            <div class="input-group">
+                <label for="medicine"><i class="fas fa-pills"></i> اسم الدواء:</label>
+                <input type="text" id="medicine" placeholder="أدخل اسم الدواء">
+            </div>
+            <div class="input-group">
+                <label><i class="fas fa-clock"></i> التاريخ أو بعد كام يوم:</label>
+                <div class="date-or-days">
+                    <input type="date" id="treatDate" placeholder="اختر تاريخ">
+                    <span class="or">أو</span>
+                    <input type="number" id="treatAfterDays" min="0" placeholder="بعد كام يوم">
+                </div>
+            </div>
+            <button class="save-btn" onclick="saveTreatment()"><i class="fas fa-save"></i> حفظ</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- إضافة مصاريف -->
+        <div id="addExpenses" class="section">
+            <h2><i class="fas fa-money-bill-wave"></i> إضافة مصاريف</h2>
+            <div class="input-group">
+                <label for="expenseItem"><i class="fas fa-tag"></i> الصنف:</label>
+                <input type="text" id="expenseItem" placeholder="أدخل الصنف">
+            </div>
+            <div class="input-group">
+                <label for="expenseCost"><i class="fas fa-coins"></i> التكلفة:</label>
+                <input type="number" id="expenseCost" min="0" placeholder="أدخل التكلفة">
+            </div>
+            <div class="input-group">
+                <label for="expenseDate"><i class="fas fa-calendar-alt"></i> تاريخ الشراء:</label>
+                <input type="date" id="expenseDate">
+            </div>
+            <button class="save-btn" onclick="saveExpense()"><i class="fas fa-save"></i> حفظ</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- التنبيهات -->
+        <div id="notifications" class="section">
+            <h2><i class="fas fa-bell"></i> التنبيهات</h2>
+            <div class="input-group">
+                <label for="notificationFilter"><i class="fas fa-filter"></i> نوع التنبيه:</label>
+                <select id="notificationFilter" onchange="showNotifications()">
+                    <option value="all">الكل</option>
+                    <option value="egg">بيض</option>
+                    <option value="treatment">علاج</option>
+                    <option value="custom">مخصص</option>
+                    <option value="expired">فائت</option>
+                </select>
+            </div>
+            <button class="export-btn" onclick="exportNotificationsToCSV()"><i class="fas fa-file-csv"></i> تصدير الإشعارات</button>
+            <div class="notification-section" id="eggNotifications">
+                <h3><i class="fas fa-egg"></i> تنبيهات البيض</h3>
+                <div id="eggNotificationList"></div>
+            </div>
+            <div class="notification-section" id="treatmentNotifications">
+                <h3><i class="fas fa-syringe"></i> تنبيهات العلاج</h3>
+                <div id="treatmentNotificationList"></div>
+            </div>
+            <div class="notification-section" id="customNotifications">
+                <h3><i class="fas fa-star"></i> تنبيهات مخصصة</h3>
+                <div id="customNotificationList"></div>
+            </div>
+            <div class="notification-section" id="expiredNotifications">
+                <h3><i class="fas fa-clock"></i> تنبيهات فائتة</h3>
+                <button class="delete-all-expired-btn" onclick="deleteAllExpiredNotifications()"><i class="fas fa-trash"></i> حذف جميع التنبيهات الفائتة</button>
+                <div class="notification-section" id="expiredEggNotifications">
+                    <h3><i class="fas fa-egg"></i> تنبيهات البيض الفائتة</h3>
+                    <div id="expiredEggNotificationList"></div>
+                </div>
+                <div class="notification-section" id="expiredTreatmentNotifications">
+                    <h3><i class="fas fa-syringe"></i> تنبيهات العلاج الفائتة</h3>
+                    <div id="expiredTreatmentNotificationList"></div>
+                </div>
+                <div class="notification-section" id="expiredCustomNotifications">
+                    <h3><i class="fas fa-star"></i> تنبيهات مخصصة فائتة</h3>
+                    <div id="expiredCustomNotificationList"></div>
+                </div>
+            </div>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- تنبيه مخصص -->
+        <div id="addCustomNotification" class="section">
+            <h2><i class="fas fa-star"></i> إضافة تنبيه مخصص</h2>
+            <div class="input-group">
+                <label for="customTitle"><i class="fas fa-heading"></i> عنوان التنبيه:</label>
+                <input type="text" id="customTitle" placeholder="أدخل العنوان">
+            </div>
+            <div class="input-group">
+                <label for="customMessage"><i class="fas fa-comment"></i> التفاصيل:</label>
+                <input type="text" id="customMessage" placeholder="أدخل التفاصيل">
+            </div>
+            <div class="input-group">
+                <label><i class="fas fa-clock"></i> التاريخ أو بعد كام يوم:</label>
+                <div class="date-or-days">
+                    <input type="date" id="customDate" placeholder="اختر تاريخ">
+                    <span class="or">أو</span>
+                    <input type="number" id="customAfterDays" min="0" placeholder="بعد كام يوم">
+                </div>
+            </div>
+            <button class="save-btn" onclick="saveCustomNotification()"><i class="fas fa-save"></i> حفظ</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- تقرير المبيعات -->
+        <div id="salesReport" class="section">
+            <h2><i class="fas fa-chart-line"></i> تقرير المبيعات</h2>
+            <div class="input-group">
+                <label for="reportFilter"><i class="fas fa-filter"></i> فترة التقرير:</label>
+                <select id="reportFilter" onchange="toggleDateInputs(); showSalesReport(); updateSalesChart();">
+                    <option value="total">الإجمالي</option>
+                    <option value="month">هذا الشهر</option>
+                    <option value="year">هذه السنة</option>
+                    <option value="custom">فترة مخصصة</option>
+                </select>
+            </div>
+            <div id="dateInputs" style="display: none;">
+                <div class="input-group">
+                    <label for="startDate"><i class="fas fa-calendar-alt"></i> من:</label>
+                    <input type="date" id="startDate">
+                </div>
+                <div class="input-group">
+                    <label for="endDate"><i class="fas fa-calendar-alt"></i> إلى:</label>
+                    <input type="date" id="endDate">
+                </div>
+                <button class="apply-date-btn" onclick="showSalesReport(); updateSalesChart();"><i class="fas fa-check"></i> تطبيق</button>
+            </div>
+            <div id="salesSummary"></div>
+            <div class="chart-container">
+                <canvas id="salesChart"></canvas>
+            </div>
+            <button class="export-btn" onclick="exportSalesToCSV()"><i class="fas fa-file-csv"></i> تصدير التقرير</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- إحصائيات الأزواج -->
+        <div id="pairStats" class="section">
+            <h2><i class="fas fa-chart-pie"></i> إحصائيات الأزواج</h2>
+            <div class="input-group">
+                <label for="statsPairFilter"><i class="fas fa-filter"></i> اختر الزوج:</label>
+                <select id="statsPairFilter" onchange="showPairStats()">
+                    <option value="">الكل</option>
+                </select>
+            </div>
+            <div id="pairStatsList"></div>
+            <button class="export-btn" onclick="exportPairStatsToCSV()"><i class="fas fa-file-csv"></i> تصدير الإحصائيات</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+
+        <!-- نسخ احتياطي -->
+        <div id="backupRestore" class="section">
+            <h2><i class="fas fa-cloud-download-alt"></i> نسخ احتياطي واستعادة</h2>
+            <div class="input-group">
+                <label for="backupFrequency"><i class="fas fa-clock"></i> تكرار النسخ الاحتياطي:</label>
+                <select id="backupFrequency">
+                    <option value="none">بدون</option>
+                    <option value="daily">يومي</option>
+                    <option value="weekly">أسبوعي</option>
+                    <option value="monthly">شهري</option>
+                </select>
+            </div>
+            <button class="backup-btn" onclick="createBackup()"><i class="fas fa-download"></i> إنشاء نسخة احتياطية</button>
+            <button class="export-btn" onclick="exportBackup()"><i class="fas fa-share-alt"></i> تصدير النسخة الاحتياطية</button>
+            <div class="input-group">
+                <label for="restoreFile"><i class="fas fa-upload"></i> استعادة من ملف:</label>
+                <input type="file" id="restoreFile" accept=".json">
+            </div>
+            <button class="restore-btn" onclick="restoreBackup()"><i class="fas fa-upload"></i> استعادة</button>
+            <button class="back-btn" onclick="showSection('menu')"><i class="fas fa-arrow-right"></i> رجوع</button>
+        </div>
+    </div>
+<script>
+let pairs = JSON.parse(localStorage.getItem('pairs') || '[]');
+let eggs = JSON.parse(localStorage.getItem('eggs') || '[]');
+let deadEggs = JSON.parse(localStorage.getItem('deadEggs') || '[]');
+let soldEggs = JSON.parse(localStorage.getItem('soldEggs') || '[]');
+let treatments = JSON.parse(localStorage.getItem('treatments') || '[]');
+let expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
+let customNotifications = JSON.parse(localStorage.getItem('customNotifications') || '[]');
+let backupFrequency = localStorage.getItem('backupFrequency') || 'none';
+let salesChart = null;
+
+function showSection(sectionId) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.menu button').forEach(b => b.classList.remove('active'));
+    if (sectionId !== 'menu') {
+        document.getElementById(sectionId).classList.add('active');
+        document.getElementById('menu-' + sectionId).classList.add('active');
+    }
+    updateSelects();
+    if (sectionId === 'viewPairs') updatePairsList();
+    if (sectionId === 'notifications') showNotifications();
+    if (sectionId === 'salesReport') { showSalesReport(); updateSalesChart(); }
+    if (sectionId === 'pairStats') showPairStats();
+    if (sectionId === 'backupRestore') document.getElementById('backupFrequency').value = backupFrequency;
+}
+
+function updateSelects() {
+    const uniquePairs = [...new Set(pairs.map(p => p.name))].sort();
+    const options = ['<option value="">اختر زوج</option>', ...uniquePairs.map(p => `<option value="${p}">${p}</option>`).join('')];
+    const filterOptions = ['<option value="">الكل</option>', ...uniquePairs.map(p => `<option value="${p}">${p}</option>`).join('')];
+    document.getElementById('eggPair').innerHTML = options;
+    document.getElementById('treatPair').innerHTML = options;
+    document.getElementById('pairFilter').innerHTML = filterOptions;
+    document.getElementById('statsPairFilter').innerHTML = filterOptions;
+}
+
+function updateSearchSuggestions() {
+    const search = document.getElementById('pairSearch').value.toLowerCase();
+    const suggestions = document.getElementById('pairSuggestions');
+    const matches = pairs.filter(p => p.name.toLowerCase().includes(search)).map(p => p.name);
+    suggestions.innerHTML = matches.map(p => `<option value="${p}">`).join('');
+}
+
+function showMessage(message, type = 'success') {
+    const div = document.createElement('div');
+    div.style.cssText = `position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: ${type === 'success' ? '#4CAF50' : '#f44336'}; color: #fff; padding: 10px 20px; border-radius: 6px; z-index: 1000; font-size: 1em; font-family: 'Cairo', sans-serif;`;
+    div.textContent = message;
+    document.body.appendChild(div);
+    setTimeout(() => div.remove(), 3000);
+}
+
+function savePair() {
+    const name = document.getElementById('pairName').value.trim();
+    if (!name) return showMessage('أدخل اسم الزوج!', 'error');
+    if (pairs.some(p => p.name === name)) return showMessage('الزوج موجود!', 'error');
+    pairs.push({ name });
+    localStorage.setItem('pairs', JSON.stringify(pairs));
+    updateSelects();
+    document.getElementById('pairName').value = '';
+    showMessage('تم إضافة الزوج!');
+    showSection('menu');
+}
+
+function saveSingleEgg() {
+    const pair = document.getElementById('eggPair').value;
+    const date = document.getElementById('eggDate').value;
+    const hatchDays = parseInt(document.getElementById('hatchDays').value);
+    if (!pair || !date || !hatchDays) return showMessage('املأ الحقول!', 'error');
+
+    const hatchDate = new Date(date);
+    hatchDate.setDate(hatchDate.getDate() + hatchDays);
+    eggs.push({ pair, date, hatch_date: hatchDate.toISOString().split('T')[0], dead: false, sold: false });
+    localStorage.setItem('eggs', JSON.stringify(eggs));
+    document.getElementById('eggPair').value = '';
+    document.getElementById('eggDate').value = '';
+    document.getElementById('hatchDays').value = '';
+    updatePairsList();
+    showNotifications();
+    showSalesReport();
+    updateSalesChart();
+    showPairStats();
+    showMessage('تم إضافة البيضة!');
+    showSection('menu');
+}
+
+function saveTreatment() {
+    const pair = document.getElementById('treatPair').value;
+    const medicine = document.getElementById('medicine').value.trim();
+    const dateInput = document.getElementById('treatDate').value;
+    const afterDays = parseInt(document.getElementById('treatAfterDays').value) || 0;
+    if (!pair || !medicine || (!dateInput && afterDays <= 0)) return showMessage('املأ الحقول!', 'error');
+
+    let date;
+    if (dateInput) {
+        date = dateInput;
+    } else {
+        const d = new Date();
+        d.setDate(d.getDate() + afterDays);
+        date = d.toISOString().split('T')[0];
+    }
+
+    treatments.push({ pair, medicine, date });
+    localStorage.setItem('treatments', JSON.stringify(treatments));
+    document.getElementById('treatPair').value = '';
+    document.getElementById('medicine').value = '';
+    document.getElementById('treatDate').value = '';
+    document.getElementById('treatAfterDays').value = '';
+    showNotifications();
+    showMessage('تم إضافة العلاج!');
+    showSection('menu');
+}
+
+function saveExpense() {
+    const item = document.getElementById('expenseItem').value.trim();
+    const cost = parseFloat(document.getElementById('expenseCost').value);
+    const date = document.getElementById('expenseDate').value;
+    if (!item || !cost || !date) return showMessage('املأ الحقول!', 'error');
+
+    expenses.push({ item, cost, date });
+    localStorage.setItem('expenses', JSON.stringify(expenses));
+    document.getElementById('expenseItem').value = '';
+    document.getElementById('expenseCost').value = '';
+    document.getElementById('expenseDate').value = '';
+    showSalesReport();
+    updateSalesChart();
+    showMessage('تم إضافة المصروف!');
+    showSection('menu');
+}
+
+function saveCustomNotification() {
+    const title = document.getElementById('customTitle').value.trim();
+    const message = document.getElementById('customMessage').value.trim();
+    const dateInput = document.getElementById('customDate').value;
+    const afterDays = parseInt(document.getElementById('customAfterDays').value) || 0;
+    if (!title || !message || (!dateInput && afterDays <= 0)) return showMessage('املأ الحقول!', 'error');
+
+    let date;
+    if (dateInput) {
+        date = dateInput;
+    } else {
+        const d = new Date();
+        d.setDate(d.getDate() + afterDays);
+        date = d.toISOString().split('T')[0];
+    }
+
+    customNotifications.push({ title, message, date });
+    localStorage.setItem('customNotifications', JSON.stringify(customNotifications));
+    document.getElementById('customTitle').value = '';
+    document.getElementById('customMessage').value = '';
+    document.getElementById('customDate').value = '';
+    document.getElementById('customAfterDays').value = '';
+    showNotifications();
+    showMessage('تم إضافة التنبيه!');
+    showSection('menu');
+}
+
+function deleteTreatment(index) {
+    if (confirm('حذف العلاج؟')) {
+        treatments.splice(index, 1);
+        localStorage.setItem('treatments', JSON.stringify(treatments));
+        showNotifications();
+        showMessage('تم الحذف!');
+    }
+}
+
+function deleteCustomNotification(index) {
+    if (confirm('حذف التنبيه؟')) {
+        customNotifications.splice(index, 1);
+        localStorage.setItem('customNotifications', JSON.stringify(customNotifications));
+        showNotifications();
+        showMessage('تم الحذف!');
+    }
+}
+
+function deleteAllExpiredNotifications() {
+    if (!confirm('هل أنت متأكد من حذف جميع التنبيهات الفائتة؟')) return;
+    eggs = eggs.filter(e => !isExpired(e.hatch_date));
+    treatments = treatments.filter(t => !isExpired(t.date));
+    customNotifications = customNotifications.filter(n => !isExpired(n.date));
+    localStorage.setItem('eggs', JSON.stringify(eggs));
+    localStorage.setItem('treatments', JSON.stringify(treatments));
+    localStorage.setItem('customNotifications', JSON.stringify(customNotifications));
+    showNotifications();
+    showMessage('تم حذف جميع التنبيهات الفائتة!');
+}
+
+function updatePairsList() {
+    const filter = document.getElementById('pairFilter').value;
+    const search = document.getElementById('pairSearch').value.toLowerCase();
+    let filtered = pairs;
+    if (filter) filtered = filtered.filter(p => p.name === filter);
+    if (search) filtered = filtered.filter(p => p.name.toLowerCase().includes(search));
+    const list = document.getElementById('pairsList');
+    if (!filtered.length) return list.innerHTML = '<p>لا توجد أزواج.</p>';
+
+    list.innerHTML = filtered.map((p, i) => {
+        const pairEggs = eggs.filter(e => e.pair === p.name);
+        return `
+            <div class="pair-card">
+                <h3>${p.name}</h3>
+                <p>البيض النشط: ${pairEggs.length}</p>
+                ${pairEggs.map((e, j) => `
+                    <div class="nest-card">
+                        <h4>بيضة ${j + 1}</h4>
+                        <div class="egg-status">
+                            <p>وضع: ${e.date}</p>
+                            <p>فقس: ${e.hatch_date}</p>
+                            <label><input type="checkbox" ${e.dead?'checked':''} onchange="updateEggStatus(${j}, 'dead', this.checked)"> نافق</label>
+                            <label><input type="checkbox" ${e.sold?'checked':''} onchange="updateEggStatus(${j}, 'sold', this.checked)"> مباع</label>
+                            ${e.sold ? `<p>السعر: <input type="number" value="${e.price||0}" onchange="updateEggPrice(${j}, this.value)"> جنيه</p>` : ''}
+                            <div class="actions">
+                                <button class="delete-egg-btn" onclick="deleteEgg(${j})"><i class="fas fa-trash"></i> حذف</button>
+                            </div>
+                        </div>
+                    </div>
+                `).join('') || '<p>لا يوجد بيض.</p>'}
+                <div class="actions">
+                    <button class="edit-btn" onclick="editPair(${i})"><i class="fas fa-edit"></i> تعديل</button>
+                    <button class="delete-btn" onclick="deletePair(${i})"><i class="fas fa-trash"></i> حذف</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function editPair(index) {
+    const newName = prompt('اسم جديد:', pairs[index].name);
+    if (!newName || newName.trim() === pairs[index].name) return;
+    if (pairs.some(p => p.name === newName.trim())) return showMessage('موجود!', 'error');
+    const old = pairs[index].name;
+    pairs[index].name = newName.trim();
+    eggs.forEach(e => { if (e.pair === old) e.pair = newName.trim(); });
+    deadEggs.forEach(e => { if (e.pair === old) e.pair = newName.trim(); });
+    treatments.forEach(t => { if (t.pair === old) t.pair = newName.trim(); });
+    soldEggs.forEach(s => { if (s.pair === old) s.pair = newName.trim(); });
+    localStorage.setItem('pairs', JSON.stringify(pairs));
+    localStorage.setItem('eggs', JSON.stringify(eggs));
+    localStorage.setItem('deadEggs', JSON.stringify(deadEggs));
+    localStorage.setItem('treatments', JSON.stringify(treatments));
+    localStorage.setItem('soldEggs', JSON.stringify(soldEggs));
+    updateSelects();
+    updatePairsList();
+    showNotifications();
+    showSalesReport();
+    updateSalesChart();
+    showPairStats();
+    showMessage('تم التعديل!');
+}
+
+function deletePair(index) {
+    if (!confirm('حذف الزوج وكل بياناته؟')) return;
+    const name = pairs[index].name;
+    pairs.splice(index, 1);
+    eggs = eggs.filter(e => e.pair !== name);
+    deadEggs = deadEggs.filter(e => e.pair !== name);
+    soldEggs = soldEggs.filter(s => s.pair !== name);
+    treatments = treatments.filter(t => t.pair !== name);
+    localStorage.setItem('pairs', JSON.stringify(pairs));
+    localStorage.setItem('eggs', JSON.stringify(eggs));
+    localStorage.setItem('deadEggs', JSON.stringify(deadEggs));
+    localStorage.setItem('soldEggs', JSON.stringify(soldEggs));
+    localStorage.setItem('treatments', JSON.stringify(treatments));
+    updateSelects();
+    updatePairsList();
+    showNotifications();
+    showSalesReport();
+    updateSalesChart();
+    showPairStats();
+    showMessage('تم الحذف!');
+}
+
+function updateEggStatus(eggIndex, status, value) {
+    const egg = eggs[eggIndex];
+    if (status === 'sold' && value) {
+        const price = prompt('سعر البيع (0 = محتفظ به):', egg.price || 0);
+        if (price === null) return;
+        const p = parseFloat(price);
+        if (isNaN(p) || p < 0) return showMessage('سعر غير صالح!', 'error');
+        const soldEgg = { ...egg, price: p, saleDate: new Date().toISOString().split('T')[0], sold: true };
+        soldEggs.push(soldEgg);
+        localStorage.setItem('soldEggs', JSON.stringify(soldEggs));
+        eggs.splice(eggIndex, 1);
+        localStorage.setItem('eggs', JSON.stringify(eggs));
+        showMessage(p > 0 ? 'تم البيع!' : 'تم الاحتفاظ!');
+    } else if (status === 'dead' && value) {
+        const deadEgg = { ...egg, dead: true, deadDate: new Date().toISOString().split('T')[0] };
+        deadEggs.push(deadEgg);
+        localStorage.setItem('deadEggs', JSON.stringify(deadEggs));
+        eggs.splice(eggIndex, 1);
+        localStorage.setItem('eggs', JSON.stringify(eggs));
+        showMessage('تم تسجيل البيضة كنافق');
+    } else if (status === 'dead' && !value) {
+        const idx = deadEggs.findIndex(d => d.date === egg.date && d.pair === egg.pair);
+        if (idx > -1) {
+            eggs.push(deadEggs[idx]);
+            deadEggs.splice(idx, 1);
+            localStorage.setItem('eggs', JSON.stringify(eggs));
+            localStorage.setItem('deadEggs', JSON.stringify(deadEggs));
+        }
+    }
+    updatePairsList();
+    showNotifications();
+    showSalesReport();
+    updateSalesChart();
+    showPairStats();
+}
+
+function updateEggPrice(eggIndex, price) {
+    const p = parseFloat(price);
+    if (isNaN(p) || p < 0) return showMessage('سعر غير صالح!', 'error');
+    eggs[eggIndex].price = p;
+    localStorage.setItem('eggs', JSON.stringify(eggs));
+    showSalesReport();
+    updateSalesChart();
+    showPairStats();
+}
+
+function deleteEgg(index) {
+    if (confirm('حذف البيضة؟')) {
+        eggs.splice(index, 1);
+        localStorage.setItem('eggs', JSON.stringify(eggs));
+        updatePairsList();
+        showNotifications();
+        showSalesReport();
+        updateSalesChart();
+        showPairStats();
+        showMessage('تم الحذف!');
+    }
+}
+
+function isToday(date) { 
+    return date === new Date().toISOString().split('T')[0]; 
+}
+
+function isExpired(date) { 
+    const today = new Date(new Date().toISOString().split('T')[0]);
+    return new Date(date) < today; 
+}
+
+function updateNotificationCount() {
+    const today = new Date().toISOString().split('T')[0];
+    const count = eggs.filter(e => e.hatch_date === today).length +
+                  treatments.filter(t => t.date === today).length +
+                  customNotifications.filter(n => n.date === today).length;
+    document.getElementById('notificationCount').textContent = count;
+}
+
+function showNotifications() {
+    const filter = document.getElementById('notificationFilter').value;
+    const activeEggs = eggs.filter(e => !isExpired(e.hatch_date)).sort((a, b) => new Date(a.hatch_date) - new Date(b.hatch_date));
+    const activeTreatments = treatments.filter(t => !isExpired(t.date)).sort((a, b) => new Date(a.date) - new Date(b.date));
+    const activeCustom = customNotifications.filter(n => !isExpired(n.date)).sort((a, b) => new Date(n.date) - new Date(b.date));
+    const expiredEggs = eggs.filter(e => isExpired(e.hatch_date)).sort((a, b) => new Date(a.hatch_date) - new Date(b.hatch_date));
+    const expiredTreatments = treatments.filter(t => isExpired(t.date)).sort((a, b) => new Date(a.date) - new Date(b.date));
+    const expiredCustom = customNotifications.filter(n => !isExpired(n.date)).sort((a, b) => new Date(n.date) - new Date(b.date));
+
+    document.getElementById('eggNotifications').style.display = (filter === 'all' || filter === 'egg') ? 'block' : 'none';
+    document.getElementById('treatmentNotifications').style.display = (filter === 'all' || filter === 'treatment') ? 'block' : 'none';
+    document.getElementById('customNotifications').style.display = (filter === 'all' || filter === 'custom') ? 'block' : 'none';
+    document.getElementById('expiredNotifications').style.display = filter === 'expired' ? 'block' : 'none';
+
+    document.getElementById('eggNotificationList').innerHTML = activeEggs.map(e => `
+        <div class="notification-card egg ${isToday(e.hatch_date)?'today':''}">
+            <div><h4>فقس - ${e.pair}</h4><p>${e.hatch_date}</p></div>
+        </div>
+    `).join('') || '<p>لا توجد تنبيهات.</p>';
+
+    document.getElementById('treatmentNotificationList').innerHTML = activeTreatments.map((t, i) => `
+        <div class="notification-card treatment ${isToday(t.date)?'today':''}">
+            <div><h4>علاج - ${t.pair}</h4><p>${t.medicine} | ${t.date}</p></div>
+            <div class="actions"><button class="delete-treatment-btn" onclick="deleteTreatment(${i})"><i class="fas fa-trash"></i> حذف</button></div>
+        </div>
+    `).join('') || '<p>لا توجد تنبيهات.</p>';
+
+    document.getElementById('customNotificationList').innerHTML = activeCustom.map((n, i) => `
+        <div class="notification-card custom ${isToday(n.date)?'today':''}">
+            <div><h4>${n.title}</h4><p>${n.message} | ${n.date}</p></div>
+            <div class="actions"><button class="delete-custom-btn" onclick="deleteCustomNotification(${i})"><i class="fas fa-trash"></i> حذف</button></div>
+        </div>
+    `).join('') || '<p>لا توجد تنبيهات.</p>';
+
+    document.getElementById('expiredEggNotificationList').innerHTML = expiredEggs.map(e => `
+        <div class="notification-card egg expired">
+            <div><h4>فقس - ${e.pair}</h4><p>${e.hatch_date}</p></div>
+        </div>
+    `).join('') || '<p>لا توجد تنبيهات فائتة.</p>';
+
+    document.getElementById('expiredTreatmentNotificationList').innerHTML = expiredTreatments.map((t, i) => `
+        <div class="notification-card treatment expired">
+            <div><h4>علاج - ${t.pair}</h4><p>${t.medicine} | ${t.date}</p></div>
+            <div class="actions"><button class="delete-treatment-btn" onclick="deleteTreatment(${i})"><i class="fas fa-trash"></i> حذف</button></div>
+        </div>
+    `).join('') || '<p>لا توجد تنبيهات فائتة.</p>';
+
+    document.getElementById('expiredCustomNotificationList').innerHTML = expiredCustom.map((n, i) => `
+        <div class="notification-card custom expired">
+            <div><h4>${n.title}</h4><p>${n.message} | ${n.date}</p></div>
+            <div class="actions"><button class="delete-custom-btn" onclick="deleteCustomNotification(${i})"><i class="fas fa-trash"></i> حذف</button></div>
+        </div>
+    `).join('') || '<p>لا توجد تنبيهات فائتة.</p>';
+
+    updateNotificationCount();
+}
+
+function exportNotificationsToCSV() {
+    const activeEggs = eggs.filter(e => !isExpired(e.hatch_date)).sort((a, b) => new Date(a.hatch_date) - new Date(b.hatch_date));
+    const activeTreatments = treatments.filter(t => !isExpired(t.date)).sort((a, b) => new Date(a.date) - new Date(b.date));
+    const activeCustom = customNotifications.filter(n => !isExpired(n.date)).sort((a, b) => new Date(n.date) - new Date(b.date));
+    const expiredEggs = eggs.filter(e => isExpired(e.hatch_date)).sort((a, b) => new Date(a.hatch_date) - new Date(b.hatch_date));
+    const expiredTreatments = treatments.filter(t => isExpired(t.date)).sort((a, b) => new Date(a.date) - new Date(b.date));
+    const expiredCustom = customNotifications.filter(n => isExpired(n.date)).sort((a, b) => new Date(n.date) - new Date(b.date));
+
+    const csv = `\uFEFF
+تقرير الإشعارات
+تاريخ التصدير,${new Date().toISOString().split('T')[0]}
+
+تنبيهات البيض
+الزوج,تاريخ الفقس
+${activeEggs.map(e => `${e.pair},${e.hatch_date}`).join('\n') || 'لا توجد تنبيهات'}
+
+تنبيهات العلاج
+الزوج,الدواء,التاريخ
+${activeTreatments.map(t => `${t.pair},${t.medicine},${t.date}`).join('\n') || 'لا توجد تنبيهات'}
+
+تنبيهات مخصصة
+العنوان,التفاصيل,التاريخ
+${activeCustom.map(n => `${n.title},${n.message},${n.date}`).join('\n') || 'لا توجد تنبيهات'}
+
+تنبيهات البيض الفائتة
+الزوج,تاريخ الفقس
+${expiredEggs.map(e => `${e.pair},${e.hatch_date}`).join('\n') || 'لا توجد تنبيهات فائتة'}
+
+تنبيهات العلاج الفائتة
+الزوج,الدواء,التاريخ
+${expiredTreatments.map(t => `${t.pair},${t.medicine},${t.date}`).join('\n') || 'لا توجد تنبيهات فائتة'}
+
+تنبيهات مخصصة فائتة
+العنوان,التفاصيل,التاريخ
+${expiredCustom.map(n => `${n.title},${n.message},${n.date}`).join('\n') || 'لا توجد تنبيهات فائتة'}
+`;
+
+    try {
+        if (typeof Website2APK !== 'undefined' && Website2APK.shareText) {
+            Website2APK.shareText('تقرير الإشعارات', csv, `notifications_report_${new Date().toISOString().split('T')[0]}.csv`);
+            showMessage('تم مشاركة الإشعارات! احفظ الملف من التطبيق المختار (مثل الإيميل أو الملاحظات).');
+        } else {
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `notifications_report_${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showMessage('تم تصدير الإشعارات! (قد لا يعمل على Website2APK، جرب حفظ الملف عبر تطبيق آخر).');
+        }
+    } catch (err) {
+        showMessage('فشل التصدير! حاول مرة أخرى أو استخدم تطبيق خارجي للحفظ.', 'error');
+    }
+}
+
+function toggleDateInputs() {
+    const filter = document.getElementById('reportFilter').value;
+    document.getElementById('dateInputs').style.display = filter === 'custom' ? 'block' : 'none';
+}
+
+function showSalesReport() {
+    const filter = document.getElementById('reportFilter').value;
+    const start = document.getElementById('startDate').value;
+    const end = document.getElementById('endDate').value;
+    let sales = [...soldEggs];
+    let costs = [...expenses];
+    const now = new Date();
+
+    if (filter === 'month') {
+        const s = new Date(now.getFullYear(), now.getMonth(), 1);
+        const e = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        sales = sales.filter(x => new Date(x.saleDate) >= s && new Date(x.saleDate) <= e);
+        costs = costs.filter(x => new Date(x.date) >= s && new Date(x.date) <= e);
+    } else if (filter === 'year') {
+        const s = new Date(now.getFullYear(), 0, 1);
+        const e = new Date(now.getFullYear(), 11, 31);
+        sales = sales.filter(x => new Date(x.saleDate) >= s && new Date(x.saleDate) <= e);
+        costs = costs.filter(x => new Date(x.date) >= s && new Date(x.date) <= e);
+    } else if (filter === 'custom') {
+        if (!start || !end) return;
+        const s = new Date(start);
+        const e = new Date(end); e.setHours(23, 59, 59);
+        sales = sales.filter(x => new Date(x.saleDate) >= s && new Date(x.saleDate) <= e);
+        costs = costs.filter(x => new Date(x.date) >= s && new Date(x.date) <= e);
+    }
+
+    const revenue = sales.reduce((a, b) => a + b.price, 0);
+    const totalCost = costs.reduce((a, b) => a + b.cost, 0);
+
+    document.getElementById('salesSummary').innerHTML = `
+        <div class="report-card">
+            <h3>التقرير المالي</h3>
+            <p><strong>${filter === 'custom' ? `من ${start} إلى ${end}` : filter === 'total' ? 'الإجمالي' : filter === 'month' ? 'هذا الشهر' : 'هذه السنة'}</strong></p>
+            <div class="summary-item revenue">الفراخ المباعة: ${sales.length}</div>
+            <div class="summary-item revenue">الإيرادات: ${revenue} جنيه</div>
+            <div class="summary-item expense">المصاريف: ${totalCost} جنيه</div>
+            <div class="summary-item profit">الربح: ${revenue - totalCost} جنيه</div>
+        </div>
+    `;
+}
+
+function updateSalesChart() {
+    const ctx = document.getElementById('salesChart').getContext('2d');
+    const filter = document.getElementById('reportFilter').value;
+    const labels = [], rev = [], exp = [];
+
+    if (filter === 'total' || filter === 'year') {
+        for (let m = 0; m < 12; m++) {
+            const monthSales = soldEggs.filter(s => new Date(s.saleDate).getMonth() === m);
+            const monthExp = expenses.filter(e => new Date(e.date).getMonth() === m);
+            labels.push(['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'][m]);
+            rev.push(monthSales.reduce((a, b) => a + b.price, 0));
+            exp.push(monthExp.reduce((a, b) => a + b.cost, 0));
+        }
+    } else if (filter === 'month') {
+        const days = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+        for (let d = 1; d <= days; d++) {
+            const date = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            labels.push(d);
+            rev.push(soldEggs.filter(s => s.saleDate === date).reduce((a, b) => a + b.price, 0));
+            exp.push(expenses.filter(e => e.date === date).reduce((a, b) => a + b.cost, 0));
+        }
+    }
+
+    if (salesChart) salesChart.destroy();
+    salesChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'الإيرادات', data: rev, backgroundColor: '#4CAF50' },
+                { label: 'المصاريف', data: exp, backgroundColor: '#f44336' }
+            ]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'top' } },
+            scales: { y: { beginAtZero: true } }
+        }
+    });
+}
+
+function exportSalesToCSV() {
+    const filter = document.getElementById('reportFilter').value;
+    const start = document.getElementById('startDate').value;
+    const end = document.getElementById('endDate').value;
+    let sales = [...soldEggs];
+    let costs = [...expenses];
+    const now = new Date();
+
+    if (filter === 'month') {
+        const s = new Date(now.getFullYear(), now.getMonth(), 1);
+        const e = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        sales = sales.filter(x => new Date(x.saleDate) >= s && new Date(x.saleDate) <= e);
+        costs = costs.filter(x => new Date(x.date) >= s && new Date(x.date) <= e);
+    } else if (filter === 'year') {
+        const s = new Date(now.getFullYear(), 0, 1);
+        const e = new Date(now.getFullYear(), 11, 31);
+        sales = sales.filter(x => new Date(x.saleDate) >= s && new Date(x.saleDate) <= e);
+        costs = costs.filter(x => new Date(x.date) >= s && new Date(x.date) <= e);
+    } else if (filter === 'custom') {
+        if (!start || !end) return showMessage('اختر الفترة!', 'error');
+        const s = new Date(start);
+        const e = new Date(end); e.setHours(23, 59, 59);
+        sales = sales.filter(x => new Date(x.saleDate) >= s && new Date(x.saleDate) <= e);
+        costs = costs.filter(x => new Date(x.date) >= s && new Date(x.date) <= e);
+    }
+
+    const revenue = sales.reduce((a, b) => a + b.price, 0);
+    const totalCost = costs.reduce((a, b) => a + b.cost, 0);
+    const sold = sales.filter(s => s.price > 0).length;
+    const kept = sales.filter(s => s.price == 0).length;
+    const dead = deadEggs.length;
+    const totalEggs = eggs.length + sales.length + dead;
+
+    const csv = `\uFEFF
+تقرير المبيعات
+تاريخ التصدير,${new Date().toISOString().split('T')[0]}
+الفترة,${filter === 'custom' ? `من ${start} إلى ${end}` : filter === 'total' ? 'الإجمالي' : filter === 'month' ? 'هذا الشهر' : 'هذه السنة'}
+
+الإحصائيات
+إجمالي البيض,${totalEggs}
+مباع,${sold}
+محتفظ,${kept}
+نافق,${dead}
+الإيرادات,${revenue}
+المصاريف,${totalCost}
+الربح,${revenue - totalCost}
+
+تفاصيل المبيعات
+الزوج,تاريخ البيع,السعر
+${sales.map(s => `${s.pair},${s.saleDate},${s.price}`).join('\n') || 'لا توجد مبيعات'}
+
+تفاصيل المصاريف
+الصنف,التكلفة,التاريخ
+${costs.map(c => `${c.item},${c.cost},${c.date}`).join('\n') || 'لا توجد مصاريف'}
+`;
+
+    try {
+        if (typeof Website2APK !== 'undefined' && Website2APK.shareText) {
+            Website2APK.shareText('تقرير المبيعات', csv, `sales_report_${new Date().toISOString().split('T')[0]}.csv`);
+            showMessage('تم مشاركة التقرير! احفظ الملف من التطبيق المختار (مثل الإيميل أو الملاحظات).');
+        } else {
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `sales_report_${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showMessage('تم تصدير التقرير! (قد لا يعمل على Website2APK، جرب حفظ الملف عبر تطبيق آخر).');
+        }
+    } catch (err) {
+        showMessage('فشل التصدير! حاول مرة أخرى أو استخدم تطبيق خارجي للحفظ.', 'error');
+    }
+}
+
+function showPairStats() {
+    const filter = document.getElementById('statsPairFilter').value;
+    let filteredEggs = eggs;
+    let filteredSold = soldEggs;
+    let filteredDead = deadEggs;
+    if (filter) {
+        filteredEggs = eggs.filter(e => e.pair === filter);
+        filteredSold = soldEggs.filter(s => s.pair === filter);
+        filteredDead = deadEggs.filter(d => d.pair === filter);
+    }
+    const totalEggs = filteredEggs.length + filteredSold.length + filteredDead.length;
+    const revenue = filteredSold.reduce((a, b) => a + b.price, 0);
+    const sold = filteredSold.filter(s => s.price > 0).length;
+    const kept = filteredSold.filter(s => s.price == 0).length;
+    const dead = filteredDead.length;
+
+    document.getElementById('pairStatsList').innerHTML = `
+        <div class="stats-card">
+            <h3>إحصائيات ${filter || 'الكل'}</h3>
+            <div class="stats-item">إجمالي البيض: ${totalEggs}</div>
+            <div class="stats-item revenue">مباع: ${sold}</div>
+            <div class="stats-item kept">محتفظ: ${kept}</div>
+            <div class="stats-item dead">نافق: ${dead}</div>
+            <div class="stats-item revenue">الإيرادات: ${revenue} جنيه</div>
+        </div>
+    `;
+}
+
+function exportPairStatsToCSV() {
+    const filter = document.getElementById('statsPairFilter').value;
+    let filteredEggs = eggs;
+    let filteredSold = soldEggs;
+    let filteredDead = deadEggs;
+    if (filter) {
+        filteredEggs = eggs.filter(e => e.pair === filter);
+        filteredSold = soldEggs.filter(s => s.pair === filter);
+        filteredDead = deadEggs.filter(d => d.pair === filter);
+    }
+    const totalEggs = filteredEggs.length + filteredSold.length + filteredDead.length;
+    const revenue = filteredSold.reduce((a, b) => a + b.price, 0);
+    const sold = filteredSold.filter(s => s.price > 0).length;
+    const kept = filteredSold.filter(s => s.price == 0).length;
+    const dead = filteredDead.length;
+
+    const csv = `\uFEFF
+إحصائيات الأزواج
+تاريخ التصدير,${new Date().toISOString().split('T')[0]}
+الزوج,${filter || 'الكل'}
+
+الإحصائيات
+إجمالي البيض,${totalEggs}
+مباع,${sold}
+محتفظ,${kept}
+نافق,${dead}
+الإيرادات,${revenue}
+
+تفاصيل البيض
+النوع,الزوج,تاريخ الوضع,تاريخ الفقس,الحالة,السعر,تاريخ البيع
+${filteredEggs.map(e => `نشط,${e.pair},${e.date},${e.hatch_date},نشط,0,-`).join('\n') || ''}
+${filteredSold.map(s => `مباع,${s.pair},${s.date},${s.hatch_date},مباع,${s.price},${s.saleDate}`).join('\n') || ''}
+${filteredDead.map(d => `نافق,${d.pair},${d.date},${d.hatch_date},نافق,0,${d.deadDate}`).join('\n') || ''}
+`;
+
+    try {
+        if (typeof Website2APK !== 'undefined' && Website2APK.shareText) {
+            Website2APK.shareText('إحصائيات الأزواج', csv, `pair_stats_${new Date().toISOString().split('T')[0]}.csv`);
+            showMessage('تم مشاركة الإحصائيات! احفظ الملف من التطبيق المختار (مثل الإيميل أو الملاحظات).');
+        } else {
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pair_stats_${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showMessage('تم تصدير الإحصائيات! (قد لا يعمل على Website2APK، جرب حفظ الملف عبر تطبيق آخر).');
+        }
+    } catch (err) {
+        showMessage('فشل التصدير! حاول مرة أخرى أو استخدم تطبيق خارجي للحفظ.', 'error');
+    }
+}
+
+function createBackup() {
+    const backup = {
+        pairs,
+        eggs,
+        deadEggs,
+        soldEggs,
+        treatments,
+        expenses,
+        customNotifications,
+        backupFrequency
+    };
+    const json = JSON.stringify(backup);
+    const base64 = btoa(unescape(encodeURIComponent(json))); // Encode to base64 to handle size and encoding
+    localStorage.setItem('backup', base64);
+    showMessage('تم إنشاء النسخة الاحتياطية! استخدم "تصدير النسخة الاحتياطية" لحفظها خارجيًا.');
+}
+
+function exportBackup() {
+    const base64 = localStorage.getItem('backup');
+    if (!base64) return showMessage('لا توجد نسخة احتياطية لتصديرها!', 'error');
+    
+    const json = decodeURIComponent(escape(atob(base64))); // Decode base64 to JSON
+    const filename = `backup_${new Date().toISOString().split('T')[0]}.json`;
+
+    try {
+        if (typeof Website2APK !== 'undefined' && Website2APK.shareText) {
+            Website2APK.shareText('نسخة احتياطية', json, filename);
+            showMessage('تم مشاركة النسخة الاحتياطية! احفظ الملف من التطبيق المختار (مثل الإيميل أو الملاحظات).');
+        } else {
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+            showMessage('تم تصدير النسخة الاحتياطية! (قد لا يعمل على Website2APK، جرب حفظ الملف عبر تطبيق آخر).');
+        }
+    } catch (err) {
+        showMessage('فشل تصدير النسخة الاحتياطية! حاول مرة أخرى أو استخدم تطبيق خارجي.', 'error');
+    }
+}
+
+function restoreBackup() {
+    const fileInput = document.getElementById('restoreFile');
+    if (!fileInput.files.length) return showMessage('اختر ملف!', 'error');
+    const file = fileInput.files[0];
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        try {
+            const backup = JSON.parse(e.target.result);
+            pairs = backup.pairs || [];
+            eggs = backup.eggs || [];
+            deadEggs = backup.deadEggs || [];
+            soldEggs = backup.soldEggs || [];
+            treatments = backup.treatments || [];
+            expenses = backup.expenses || [];
+            customNotifications = backup.customNotifications || [];
+            backupFrequency = backup.backupFrequency || 'none';
+            localStorage.setItem('pairs', JSON.stringify(pairs));
+            localStorage.setItem('eggs', JSON.stringify(eggs));
+            localStorage.setItem('deadEggs', JSON.stringify(deadEggs));
+            localStorage.setItem('soldEggs', JSON.stringify(soldEggs));
+            localStorage.setItem('treatments', JSON.stringify(treatments));
+            localStorage.setItem('expenses', JSON.stringify(expenses));
+            localStorage.setItem('customNotifications', JSON.stringify(customNotifications));
+            localStorage.setItem('backupFrequency', backupFrequency);
+            const base64 = btoa(unescape(encodeURIComponent(e.target.result)));
+            localStorage.setItem('backup', base64);
+            updateSelects();
+            updatePairsList();
+            showNotifications();
+            showSalesReport();
+            updateSalesChart();
+            showPairStats();
+            showMessage('تمت الاستعادة بنجاح!');
+        } catch (err) {
+            showMessage('ملف غير صالح! تأكد من أنه ملف JSON صحيح.', 'error');
+        }
+    };
+    reader.readAsText(file);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    showSection('menu');
+    updateNotificationCount();
+});
+</script>
+</body>
+</html>
